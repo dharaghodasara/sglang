@@ -6212,8 +6212,6 @@ class AiterAttnBackend(AttentionBackend):
                     )
                     return o
                 q_descale = None
-                if self.kv_cache_dtype == fp8_dtype:
-                    q, q_descale = self._quantize_q_fp8(q)
 
                 unified_attention(
                     q=q.view(-1, layer.tp_q_head_num, layer.qk_head_dim),

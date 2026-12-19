@@ -1025,10 +1025,9 @@ class ModelRunner:
             self.init_lora_manager()
 
     def maybe_enable_batch_invariant_mode(self):
-        if get_exec().deterministic.enable_deterministic_inference:
-            from sglang.srt.batch_invariant_ops import enable_batch_invariant_mode
+        from sglang.srt.batch_invariant_ops import enable_batch_invariant_mode
 
-            enable_batch_invariant_mode()
+        enable_batch_invariant_mode()
 
     def get_pp_proxy_dspark_hidden_size(self) -> int:
         # Graph recapture reaches this outside the draft PP scope, so read the
