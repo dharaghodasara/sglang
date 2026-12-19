@@ -273,6 +273,11 @@ class TritonAttnBackend(AttentionBackend):
         self.skip_prefill = skip_prefill
         max_bs = model_runner.req_to_token_pool.size
         self.sliding_window_size = model_runner.sliding_window_size
+        # Gemma reports a left radius. Decode's rail includes the query key.
+        self.decode_window_extra_key = int(
+            model_runner.model_config.hf_config.model_type
+            in ("gemma4", "gemma4_text", "gemma4_assistant")
+        )
         self.is_gfx950_m31_draft = self.verify_reads_window_kv_only = False
         if _is_hip:
             _hip.init_m31_draft(self, model_runner.model_config.hf_config)
@@ -717,6 +722,7 @@ class TritonAttnBackend(AttentionBackend):
         req_pool_indices: torch.Tensor,
         *,
         with_offsets: bool,
+        includes_query_key: bool = False,
         graph: bool = False,
         aligned: bool = False,
     ) -> Dict[str, WindowRail]:
@@ -729,7 +735,7 @@ class TritonAttnBackend(AttentionBackend):
                 self.runner_ids,
                 plan,
                 req_pool_indices,
-                window,
+                window + (self.decode_window_extra_key if includes_query_key else 0),
                 lens,
                 bs,
                 self.device,
@@ -829,7 +835,13 @@ class TritonAttnBackend(AttentionBackend):
             )
             num_kv_splits_lens = seq_lens
         self._window_rails(
-            plan, bs, seq_lens, req_pool_indices, with_offsets=False, graph=True
+            plan,
+            bs,
+            seq_lens,
+            req_pool_indices,
+            with_offsets=False,
+            includes_query_key=True,
+            graph=True,
         )
         return kv_indptr, num_kv_splits_lens
 
@@ -1196,6 +1208,7 @@ class TritonAttnBackend(AttentionBackend):
                     forward_batch.seq_lens,
                     forward_batch.req_pool_indices,
                     with_offsets=False,
+                    includes_query_key=True,
                 )
             else:
                 kv_indptr, kv_indices = spec_info.kv_indptr, spec_info.kv_indices
@@ -1479,7 +1492,9 @@ class TritonAttnBackend(AttentionBackend):
         self.cuda_graph_window_kv_indices = {
             name: (
                 torch.zeros(
-                    (max_num_tokens * window,), dtype=torch.int64, device=self.device
+                    (max_num_tokens * (window + self.decode_window_extra_key),),
+                    dtype=torch.int64,
+                    device=self.device,
                 )
                 if kv_indices_buf is None
                 else torch.zeros_like(kv_indices_buf)
