@@ -3309,7 +3309,7 @@ def use_aiter_bpreshuffle_gemm(output_size: int, input_size: int) -> bool:
     # gfx950 for M=16384/N=32/K=4096, torch._scaled_mm rowwise runs that shape in
     # 14us against 90us for the cktile instance that does accept it.
     # AITER shuffle_weight(layout=(16, 16)) requires FP8 K to be a multiple of 32.
-    return _use_aiter_ck and output_size % 64 == 0 and input_size % 32 == 0
+    return False  # Diagnostic: avoid cold CK preshuffle build; use HIP rowwise GEMM.
 
 
 def apply_fp8_linear_deterministic(
@@ -3660,13 +3660,19 @@ def apply_fp8_linear(
             # For CUDA platform please validate if the
             # torch._scaled_mm support rowwise scaled GEMM
             # Fused GEMM_DQ Rowwise GEMM
-            output = torch._scaled_mm(
+            output = triton_scaled_mm(
                 qinput,
                 weight,
-                out_dtype=output_dtype,
-                scale_a=x_scale,
-                scale_b=weight_scale.t(),
-                bias=bias,
+                x_scale,
+                weight_scale,
+                output_dtype,
+                bias,
+                block_size_m=16,
+                block_size_n=64,
+                block_size_k=128,
+                use_heuristic=False,
+                num_warps=4,
+                num_stages=3,
             )
             return _process_scaled_mm_output(output, input_2d.shape, output_shape)
 
